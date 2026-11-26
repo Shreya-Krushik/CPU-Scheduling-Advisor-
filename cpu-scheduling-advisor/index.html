@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CPU Scheduling Advisor</title>
+  <meta name="description" content="Simulates nine CPU scheduling algorithms on your workload and recommends the best one for your system's goal.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Shared SVG patterns used by every chart on the page -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <pattern id="idleHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="6" height="6" fill="var(--idle-bg)"/>
+        <line x1="0" y1="0" x2="0" y2="6" stroke="var(--idle-line)" stroke-width="2"/>
+      </pattern>
+      <pattern id="stripes" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(135)">
+        <line x1="0" y1="0" x2="0" y2="6" stroke="var(--stripe)" stroke-width="2"/>
+      </pattern>
+    </defs>
+  </svg>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div>
+        <h1>CPU Scheduling Advisor</h1>
+        <p class="lede">Describe your processes and what your system cares about. The advisor runs nine scheduling algorithms on them, compares the results and recommends one, with its reasons.</p>
+      </div>
+      <button type="button" id="themeToggle" class="btn ghost" aria-pressed="false">Dark theme</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="workspace" aria-label="Input and recommendation">
+      <!-- ============ INPUT ============ -->
+      <div class="panel workload">
+        <div class="panel-head">
+          <h2>Workload</h2>
+          <div class="toolbar">
+            <label class="inline-field">
+              <span>Example</span>
+              <select id="presetSelect"></select>
+            </label>
+            <button type="button" id="randomBtn" class="btn">Random</button>
+          </div>
+        </div>
+        <p id="presetNote" class="hint"></p>
+
+        <div class="table-scroll">
+          <table class="proc-table">
+            <thead>
+              <tr>
+                <th scope="col">Process</th>
+                <th scope="col">Arrival</th>
+                <th scope="col">Burst</th>
+                <th scope="col">Priority</th>
+                <th scope="col"><span class="sr-only">Remove</span></th>
+              </tr>
+            </thead>
+            <tbody id="procBody"></tbody>
+          </table>
+        </div>
+        <div class="row-actions">
+          <button type="button" id="addBtn" class="btn">Add process</button>
+          <button type="button" id="clearBtn" class="btn ghost">Clear all</button>
+        </div>
+        <p class="hint">Times are whole numbers. A lower priority number means a more important process.</p>
+        <div id="errors" class="errors" role="alert"></div>
+
+        <h3>System</h3>
+        <label class="field" for="goalSelect">What should the scheduler optimise for?</label>
+        <select id="goalSelect" class="wide"></select>
+        <p id="goalDesc" class="hint"></p>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>Time quantum</span>
+            <input type="number" id="quantum" min="1" step="1" value="4">
+            <small>Used by RR and MLFQ</small>
+          </label>
+          <label class="field">
+            <span>Context switch cost</span>
+            <input type="number" id="cs" min="0" step="1" value="0">
+            <small>Time units per switch</small>
+          </label>
+          <label class="field">
+            <span>Aging interval</span>
+            <input type="number" id="aging" min="1" step="1" value="5">
+            <small>Wait per priority boost</small>
+          </label>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="burstKnown">
+          <span>Burst times are known in advance</span>
+        </label>
+        <p class="hint">When unchecked, SJF, SRTF and HRRN cannot actually be built, so they are shown only as a benchmark.</p>
+      </div>
+
+      <!-- ============ RECOMMENDATION ============ -->
+      <div class="panel verdict" id="verdict" aria-live="polite"></div>
+    </section>
+
+    <section class="block" aria-labelledby="profile-h">
+      <h2 id="profile-h">Workload profile</h2>
+      <dl class="facts" id="facts"></dl>
+    </section>
+
+    <section class="block" aria-labelledby="compare-h">
+      <h2 id="compare-h">All algorithms compared</h2>
+      <p class="hint">Ranked by score for your goal (0–100). A dot marks the best value in each column. Select a row to open its schedule below.</p>
+      <div class="table-scroll">
+        <table class="compare" id="compareTable"></table>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="bars-h">
+      <h2 id="bars-h">Average times by algorithm</h2>
+      <p class="hint">Shorter bars are better. Algorithms are in ranked order; the recommended one is highlighted.</p>
+      <div class="multiples" id="bars"></div>
+    </section>
+
+    <section class="block" aria-labelledby="explorer-h" id="explorer">
+      <h2 id="explorer-h">Schedule explorer</h2>
+      <p class="hint">Pick an algorithm, then play the schedule to watch the dispatcher and the ready queue tick by tick.</p>
+      <div class="algo-tabs" id="algoTabs" role="tablist" aria-label="Algorithm"></div>
+      <div class="gantt-scroll" id="ganttBox"></div>
+      <div class="player">
+        <button type="button" class="btn" id="stepBack" aria-label="Step back one time unit">Back</button>
+        <button type="button" class="btn primary" id="playBtn">Play</button>
+        <button type="button" class="btn" id="stepFwd" aria-label="Step forward one time unit">Forward</button>
+        <label class="slider">
+          <span class="sr-only">Time</span>
+          <input type="range" id="timeSlider" min="0" value="0">
+        </label>
+        <output id="timeOut" class="time-out">t = 0</output>
+      </div>
+      <div class="state" id="stateBox"></div>
+      <h3>Per-process results</h3>
+      <div class="table-scroll">
+        <table class="results" id="procResults"></table>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="quantum-h">
+      <h2 id="quantum-h">Choosing the time quantum</h2>
+      <p class="hint" id="quantumIntro"></p>
+      <div class="quantum-grid">
+        <figure class="chart-fig">
+          <figcaption>Average times as the quantum grows</figcaption>
+          <div class="legend" id="qLegend"></div>
+          <div id="qTimes"></div>
+        </figure>
+        <figure class="chart-fig">
+          <figcaption>Context switches as the quantum grows</figcaption>
+          <div class="legend"><span class="key"><i class="swatch line" style="--c: var(--series-7)"></i>Context switches</span></div>
+          <div id="qSwitches"></div>
+        </figure>
+      </div>
+      <p class="quantum-verdict" id="quantumVerdict"></p>
+    </section>
+
+    <section class="block" aria-labelledby="ref-h">
+      <h2 id="ref-h">Algorithm reference</h2>
+      <div class="ref-grid" id="refGrid"></div>
+    </section>
+
+    <section class="block" aria-labelledby="concepts-h">
+      <h2 id="concepts-h">OS concepts used in this project</h2>
+      <dl class="concepts">
+        <div><dt>Dispatcher</dt><dd>The kernel component that gives the CPU to the process chosen by the scheduler. In this simulator it runs once per time unit and asks the algorithm's policy what to do.</dd></div>
+        <div><dt>Ready queue</dt><dd>Processes that have arrived and are waiting for the CPU. MLFQ keeps three ready queues with different quanta.</dd></div>
+        <div><dt>Preemption</dt><dd>Taking the CPU away from a running process before it finishes, either because its quantum expired or because a more urgent process arrived.</dd></div>
+        <div><dt>Context switch</dt><dd>Saving the state of one process and loading another. It costs CPU time that does no useful work; set its cost above to see the effect.</dd></div>
+        <div><dt>Time quantum</dt><dd>The longest a process may run before Round Robin preempts it. Too small wastes time switching; too large turns RR into FCFS.</dd></div>
+        <div><dt>Convoy effect</dt><dd>Short processes stuck behind one long process under FCFS, inflating everyone's waiting time.</dd></div>
+        <div><dt>Starvation</dt><dd>A ready process that waits indefinitely because others are always preferred, as can happen in SJF, SRTF and priority scheduling.</dd></div>
+        <div><dt>Aging</dt><dd>Gradually raising the priority of processes that have waited a long time, so that every process eventually runs.</dd></div>
+        <div><dt>Burst prediction</dt><dd>SJF and SRTF need the next CPU burst length. Real systems estimate it by exponential averaging: τ(n+1) = α·t(n) + (1 − α)·τ(n).</dd></div>
+        <div><dt>Metrics</dt><dd>Turnaround = completion − arrival. Waiting = turnaround − burst. Response = first run − arrival. CPU utilisation = useful CPU time ÷ total time.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Operating Systems course project. Runs entirely in the browser; open <code>index.html</code> to use it offline.</p>
+    </div>
+  </footer>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+
+  <script src="js/scheduler.js"></script>
+  <script src="js/advisor.js"></script>
+  <script src="js/presets.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
